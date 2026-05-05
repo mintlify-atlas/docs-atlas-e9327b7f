@@ -1,0 +1,43 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "genFeatureTree",
+  "projectDescription": "A Node.js script that walks a Roblox Luau source tree and generates a Rojo-compatible default.project.json file with correct client/server placement.",
+  "theme": "palm",
+  "primaryColor": "#4F7942",
+  "lightColor": null,
+  "darkColor": null,
+  "navigation": {
+    "groups": [
+      {
+        "group": "Get Started",
+        "pages": ["introduction", "quickstart"]
+      },
+      {
+        "group": "Usage",
+        "pages": ["usage/how-it-works", "usage/configuration", "usage/naming-conventions", "usage/output"]
+      },
+      {
+        "group": "Reference",
+        "pages": ["reference/options", "reference/faq"]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Automatically walks a Luau source directory and maps files to Roblox service targets (ReplicatedStorage vs ServerScriptService)",
+    "Promotes init.luau files to their parent folder, merging them cleanly into the tree",
+    "Supports naming-convention-based routing for server, client, utils, and types scripts",
+    "Generates a Rojo-compatible default.project.json ready for use with the Rojo sync plugin",
+    "Blacklist support to exclude specific directories (e.g., startup) from the generated tree",
+    "PascalCase normalization for folder and module names"
+  ],
+  "publicApiSurface": [
+    "node genFeatureTree.js (run script to generate default.project.json)",
+    "BASE_PATH — configurable root source directory (default: ../src)",
+    "BLACKLISTED_DIRS — array of directories excluded from tree generation",
+    "toPosix(p) — normalizes file paths to POSIX format",
+    "toPascalCase(str) — converts folder/file names to PascalCase",
+    "getVirtualPath(filepath) — resolves a .luau file to its virtual Roblox path and target service",
+    "walk(dir, callback) — recursively walks the source directory calling callback per .luau file",
+    "tree — base Rojo project JSON object written to default.project.json"
+  ]
+}

@@ -1,0 +1,194 @@
+---
+title: "Structure of the generated default.project.json file"
+description: "Reference for the Rojo project file genFeatureTree produces: top-level fields, base tree, node types, and how auto-generated entries appear in the output."
+---
+
+Every time you run genFeatureTree, it writes a `default.project.json` to your current working directory. This file is a Rojo project file — it tells Rojo how to map your local source files to the Roblox data model. This page explains every field in the output, shows you the base tree that the script starts from, and describes how auto-generated script entries are formatted.
+
+## Where the file is written
+
+genFeatureTree writes to `default.project.json` in the **current working directory** — the directory you are in when you run `node genFeatureTree.js`, not necessarily the directory where the script itself lives.
+
+```javascript
+fs.writeFileSync("default.project.json", JSON.stringify(tree, null, 2));
+```
+
+If you run the command from `/home/user/my-project/`, the file is written to `/home/user/my-project/default.project.json`. The file is always completely overwritten on each run.
+
+## Top-level fields
+
+The output file has three top-level fields, all of which come from the `tree` constant in the script:
+
+```json
+{
+  "emitLegacyScripts": false,
+  "name": "easy-defense",
+  "tree": { ... }
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `emitLegacyScripts` | boolean | Rojo flag. When `false`, Rojo does not emit legacy `Script` and `LocalScript` class names. Leave this as `false` for modern projects. |
+| `name` | string | The Rojo project name. This appears in Rojo's output and is used to identify the project. Change it to match your game or repository name. |
+| `tree` | object | The data model tree. The root node must have `$className: "DataModel"`. |
+
+## The base tree structure
+
+The `tree.tree` object defines the Roblox data model. genFeatureTree starts with a hardcoded base tree and inserts auto-generated entries into it. Here is the full base tree exactly as it appears in the source:
+
+```json
+{
+  "emitLegacyScripts": false,
+  "name": "easy-defense",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Source": {
+        "$className": "Folder",
+        "Features": { "$className": "Folder" },
+        "Core": { "$className": "Folder" },
+        "Game": { "$className": "Folder" },
+        "StartUp": {
+          "$className": "Folder",
+          "MountUI": { "$path": "src/startup/MountUI.luau" },
+          "Client": { "$path": "src/startup/Client.client.luau" }
+        }
+      },
+      "Packages": { "$path": "Packages" }
+    },
+    "ServerScriptService": {
+      "Features": { "$className": "Folder" },
+      "Core": { "$className": "Folder" },
+      "Game": { "$className": "Folder" },
+      "StartUp": {
+        "$className": "Folder",
+        "Server": { "$path": "src/startup/Server.server.luau" }
+      }
+    }
+  }
+}
+```
+
+Auto-generated entries from the `walk()` phase are inserted into `ReplicatedStorage.Source` (for shared scripts) and directly into `ServerScriptService` (for server scripts). The `StartUp` folders, `Packages`, and any other manually declared entries remain untouched.
+
+## Rojo tree node types
+
+Two types of nodes appear in the `tree` object, distinguished by the fields they contain:
+
+### `$className` nodes (empty containers)
+
+A node with `$className` tells Rojo to create an instance of that class. When used for folders, it creates an empty container in the data model:
+
+```json
+"Features": { "$className": "Folder" }
+```
+
+genFeatureTree creates `$className: "Folder"` nodes automatically for any intermediate directory in a file's path that does not already exist in the tree.
+
+### `$path` nodes (file references)
+
+A node with `$path` tells Rojo to load the contents of a file (or directory) from the local file system:
+
+```json
+"CombatServer": { "$path": "src/features/CombatServer" }
+```
+
+The path is relative to where you run `rojo serve`. For standard `.luau` files, the path omits the `.luau` extension. For `init.luau` promotions, the path points to the directory instead of a file.
+
+<Note>
+  A `$path` pointing to a directory (used for `init.luau` promotions) tells Rojo to load the entire directory as a module, using `init.luau` as the entry point.
+</Note>
+
+## How generated entries look in practice
+
+After the walk phase populates the base tree, a typical output for a project with a few feature modules looks like this:
+
+```json
+{
+  "emitLegacyScripts": false,
+  "name": "easy-defense",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Source": {
+        "$className": "Folder",
+        "Features": {
+          "$className": "Folder",
+          "UI": { "$path": "src/features/UI" },
+          "HealthBar": { "$path": "src/features/HealthBar" },
+          "Combat": { "$path": "src/features/Combat" }
+        },
+        "Core": { "$className": "Folder" },
+        "Game": {
+          "$className": "Folder",
+          "GameUtils": { "$path": "src/game/utils" }
+        },
+        "StartUp": {
+          "$className": "Folder",
+          "MountUI": { "$path": "src/startup/MountUI.luau" },
+          "Client": { "$path": "src/startup/Client.client.luau" }
+        }
+      },
+      "Packages": { "$path": "Packages" }
+    },
+    "ServerScriptService": {
+      "Features": {
+        "$className": "Folder",
+        "CombatServer": { "$path": "src/features/CombatServer" }
+      },
+      "Core": { "$className": "Folder" },
+      "Game": { "$className": "Folder" },
+      "StartUp": {
+        "$className": "Folder",
+        "Server": { "$path": "src/startup/Server.server.luau" }
+      }
+    }
+  }
+}
+```
+
+Notice the following in this example:
+
+- `UI`, `HealthBar`, and `CombatServer` are individual files inserted by the walk.
+- `Combat` points to a directory because `src/features/Combat/init.luau` exists — the folder was promoted.
+- `GameUtils` was produced by `src/game/utils.luau` matching the special-filename rule: `folderName ("Game") + PascalCase("utils") = "GameUtils"`.
+- `CombatServer` went to `ServerScriptService` because `"combatserver"` contains `"server"`.
+- Empty base folders (`Core`, `Game` under `ServerScriptService`) remain as `$className: "Folder"` with no children because no matching `.luau` files were found for them.
+
+## `$className` vs `$path` at a glance
+
+<Tabs>
+  <Tab title="$className: Folder">
+    Use `$className: "Folder"` for containers that hold other nodes but do not directly correspond to a file. genFeatureTree creates these automatically for intermediate directories and pre-declares them in the base tree for top-level folders.
+
+    ```json
+    "Features": { "$className": "Folder" }
+    ```
+
+    An empty folder node tells Rojo to create the folder in Roblox Studio but not sync any scripts into it directly.
+  </Tab>
+  <Tab title="$path">
+    Use `$path` to point Rojo at a file or directory on disk. Rojo reads the contents of that path and creates the corresponding Roblox instance.
+
+    ```json
+    "Combat": { "$path": "src/features/Combat" }
+    ```
+
+    If the path is a `.luau` file (without extension in the JSON), Rojo creates a `ModuleScript`. If the path is a directory containing `init.luau`, Rojo creates a `ModuleScript` from `init.luau` and places any sibling files as children of that instance.
+  </Tab>
+</Tabs>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="How it works" icon="gears" href="/usage/how-it-works">
+    Trace the full pipeline from directory walk to tree insertion to understand how this output is built.
+  </Card>
+  <Card title="Naming conventions" icon="tag" href="/usage/naming-conventions">
+    See the complete rules that determine each entry's name and target service.
+  </Card>
+  <Card title="Configuration" icon="sliders" href="/usage/configuration">
+    Customise the base tree, source path, and blacklisted directories.
+  </Card>
+</CardGroup>

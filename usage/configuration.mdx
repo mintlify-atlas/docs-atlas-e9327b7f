@@ -1,0 +1,170 @@
+---
+title: "Configure BASE_PATH, blacklists, and the base tree"
+description: "Learn how to change the source path, add blacklisted directories, and customise the hardcoded base tree to match your Roblox project structure."
+---
+
+genFeatureTree is configured by editing constants and the base `tree` object directly in `genFeatureTree.js`. There is no external config file — all knobs are at the top of the script, making them easy to find and change. This page covers every configurable part of the script.
+
+## `BASE_PATH`
+
+`BASE_PATH` defines the root directory that `walk()` searches for `.luau` files. By default it points to `../src` relative to the script:
+
+```javascript
+const BASE_PATH = path.join(__dirname, "../src");
+```
+
+`__dirname` is the directory that contains `genFeatureTree.js`, so the default assumes your layout is:
+
+```
+my-project/
+├── src/           ← BASE_PATH
+└── genFeatureTree.js
+```
+
+To point to a different source directory, change the second argument to `path.join`:
+
+```javascript
+// Point to a sibling directory named "source" instead of "src"
+const BASE_PATH = path.join(__dirname, "../source");
+
+// Use an absolute path
+const BASE_PATH = "/home/user/projects/my-game/src";
+
+// Point one level deeper, e.g. src/shared
+const BASE_PATH = path.join(__dirname, "../src/shared");
+```
+
+<Warning>
+  `BASE_PATH` also affects `BLACKLISTED_DIRS` and the `file` values produced by `getVirtualPath()`. If you change `BASE_PATH`, review both of those as well to make sure paths remain consistent.
+</Warning>
+
+## `BLACKLISTED_DIRS`
+
+`BLACKLISTED_DIRS` is an array of absolute directory paths that `walk()` will skip entirely. Any `.luau` file inside a blacklisted directory is never processed and never appears in the auto-generated portion of the output tree.
+
+The default configuration blacklists `src/startup`:
+
+```javascript
+const BLACKLISTED_DIRS = [toPosix(path.join(BASE_PATH, "startup"))];
+```
+
+The `startup` directory is excluded because its entries are managed manually inside the `tree` constant (see the base tree section below). This lets you hard-code specific Rojo configurations — like `$path` entries with custom file names — for directories that need special treatment.
+
+To add more blacklisted directories, push additional paths into the array:
+
+```javascript
+const BLACKLISTED_DIRS = [
+  toPosix(path.join(BASE_PATH, "startup")),
+  toPosix(path.join(BASE_PATH, "vendor")),
+  toPosix(path.join(BASE_PATH, "generated")),
+];
+```
+
+<Note>
+  Paths in `BLACKLISTED_DIRS` are compared after converting to posix-style separators with `toPosix()`. Make sure any paths you add go through the same conversion so the comparison works on Windows.
+</Note>
+
+## The base `tree` object
+
+The `tree` constant defines the complete starting structure that genFeatureTree populates. It is the literal object that gets serialised to `default.project.json`, with auto-generated entries inserted into it during the walk.
+
+Here is the full default `tree` from the source:
+
+```javascript
+const tree = {
+  emitLegacyScripts: false,
+  name: "easy-defense",
+  tree: {
+    $className: "DataModel",
+
+    ReplicatedStorage: {
+      Source: {
+        $className: "Folder",
+        Features: { $className: "Folder" },
+        Core: { $className: "Folder" },
+        Game: { $className: "Folder" },
+        StartUp: {
+          $className: "Folder",
+          MountUI: { $path: "src/startup/MountUI.luau" },
+          Client: { $path: "src/startup/Client.client.luau" },
+        },
+      },
+      Packages: { $path: "Packages" },
+    },
+
+    ServerScriptService: {
+      Features: { $className: "Folder" },
+      Core: { $className: "Folder" },
+      Game: { $className: "Folder" },
+      StartUp: {
+        $className: "Folder",
+        Server: { $path: "src/startup/Server.server.luau" },
+      },
+    },
+  },
+};
+```
+
+Each field plays a specific role:
+
+| Field | Description |
+|---|---|
+| `emitLegacyScripts` | Rojo flag. Set to `false` to suppress the legacy `Script`/`LocalScript` class generation. |
+| `name` | The Rojo project name. Change this to match your game or repository name. |
+| `tree.$className` | Must be `"DataModel"` — this is the root of the Roblox data model. |
+| `ReplicatedStorage.Source` | The folder inside `ReplicatedStorage` where shared scripts are placed. The `sharedRoot` variable points here. |
+| `ServerScriptService` | The service where server scripts are placed. The `serverRoot` variable points here. |
+| `Packages` | A `$path` entry pointing to a `Packages/` directory managed by a package manager like Wally. |
+| `StartUp` entries | Manually managed scripts that are in the blacklisted `startup/` directory. |
+
+The two variables `sharedRoot` and `serverRoot` are derived from `tree` and determine where auto-generated entries are inserted:
+
+```javascript
+const sharedRoot = tree.tree.ReplicatedStorage.Source;
+const serverRoot = tree.tree.ServerScriptService;
+```
+
+### Customising the base tree
+
+You can add, remove, or rename any top-level folders to match your project structure. For example, to rename the Roblox project and add a `SoundService` entry:
+
+```javascript
+name: "tower-siege",
+tree: {
+  $className: "DataModel",
+
+  ReplicatedStorage: {
+    Source: {
+      $className: "Folder",
+      Features: { $className: "Folder" },
+      Core: { $className: "Folder" },
+    },
+    Packages: { $path: "Packages" },
+  },
+
+  ServerScriptService: {
+    Features: { $className: "Folder" },
+    Core: { $className: "Folder" },
+  },
+
+  SoundService: {
+    $className: "SoundService",
+    Music: { $className: "Folder" },
+  },
+},
+```
+
+<Warning>
+  The base tree is hardcoded inside `genFeatureTree.js`. If your project has a different top-level structure — for example, scripts under `StarterPlayer` or `StarterGui` — you must edit the `tree` constant and update `sharedRoot` and `serverRoot` accordingly. There is no way to configure this from outside the script.
+</Warning>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="How it works" icon="gears" href="/usage/how-it-works">
+    Understand the full walk-to-JSON pipeline and how the base tree is populated.
+  </Card>
+  <Card title="Naming conventions" icon="tag" href="/usage/naming-conventions">
+    Learn how filenames control service routing, script names, and PascalCase normalisation.
+  </Card>
+</CardGroup>

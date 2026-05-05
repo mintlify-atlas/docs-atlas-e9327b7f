@@ -1,0 +1,177 @@
+---
+title: "File naming conventions and Roblox service routing"
+description: "Every rule that controls where a script lands in the Rojo tree: server routing, special filenames, init.luau promotion, and PascalCase folder normalisation."
+---
+
+The name you give a `.luau` file and the folder you place it in both affect the output of genFeatureTree. This page documents every naming rule in the order the script applies them, with concrete examples for each. Following these conventions consistently is the best way to ensure your scripts appear in the right Roblox service with the right names.
+
+## Rule 1: Server routing
+
+If the bare filename (the part before `.luau`) contains the string `"server"` in any case, the file is placed under `ServerScriptService`. All other files go under `ReplicatedStorage`.
+
+```javascript
+const isServer = filename.toLowerCase().includes("server");
+// ...
+target: isServer ? "ServerScriptService" : "ReplicatedStorage",
+```
+
+This check is applied before any name transformation, using the raw filename.
+
+<Note>
+  The check is substring-based, not exact. A file named `CombatServerLogic.luau` matches because the lowercase form contains `"server"`. A file named `ServerConfig.luau` also matches. Plan your filenames accordingly.
+</Note>
+
+## Rule 2: Special filename treatment
+
+Five filename values receive special handling for the `name` key in the tree. `getVirtualPath()` checks for these after computing `folderName`, the PascalCase name of the file's immediate parent directory.
+
+| Filename (bare) | Name formula | Example (parent folder: `combat`) |
+|---|---|---|
+| `init` | `folderName` | `"Combat"` |
+| `server` | `folderName + "Server"` | `"CombatServer"` |
+| `client` | `folderName + "Client"` | `"CombatClient"` |
+| `utils` | `folderName + "Utils"` | `"CombatUtils"` |
+| `types` | `folderName + "Types"` | `"CombatTypes"` |
+
+All other filenames are used as-is, without any transformation:
+
+```javascript
+if (filename === "init") {
+  name = folderName;
+} else if (["server", "client", "utils", "types"].includes(filename.toLowerCase())) {
+  name = folderName + toPascalCase(filename);
+} else {
+  name = filename;
+}
+```
+
+<Note>
+  The special-filename check uses `filename.toLowerCase()`, so `Server.luau`, `SERVER.luau`, and `server.luau` are all treated the same way. The resulting name uses `toPascalCase(filename)`, which capitalises the first letter.
+</Note>
+
+## Rule 3: `init.luau` promotion
+
+When a folder contains `init.luau`, genFeatureTree treats the folder itself as the module entry point rather than creating individual entries for files inside it.
+
+<Warning>
+  The `getVirtualPath()` function contains a reference to an undefined variable `props` on line 32 of the source (`props.RunContext = ...`). If any file named `init.luau` is present in your source tree, the script will throw a `ReferenceError` at runtime and no output will be written. Avoid using `init.luau` files until this is resolved, or remove that line from the script.
+</Warning>
+
+The `$path` value for an `init.luau` points to the **parent folder**, not to the file:
+
+```javascript
+file:
+  filename === "init"
+    ? toPosix(path.join("src", ...parts.slice(0, -1)))
+    : toPosix(path.join("src", ...parts)),
+```
+
+After the `init.luau` entry is inserted, the folder path is added to `initClaimedFolders`. Any other `.luau` file inside that same folder is skipped:
+
+```javascript
+if (initClaimedFolders.has(fullFolderKey)) return;
+```
+
+**Example:** given this layout —
+
+```
+src/
+└── features/
+    └── Combat/
+        ├── init.luau
+        ├── Helpers.luau
+        └── Types.luau
+```
+
+— the output contains only:
+
+```json
+"Combat": { "$path": "src/features/Combat" }
+```
+
+`Helpers.luau` and `Types.luau` are skipped because `Combat/` is claimed by `init.luau`.
+
+## Rule 4: PascalCase folder normalisation
+
+Every folder name in the `folder` array returned by `getVirtualPath()` is passed through `toPascalCase()` before being used as a key in the tree:
+
+```javascript
+folder: parts.slice(0, -1).map(toPascalCase),
+```
+
+`toPascalCase()` has one special case: the string `"UI"` or `"ui"` maps to `"UI"` (all caps). All other strings have their first character uppercased and the rest left unchanged:
+
+```javascript
+function toPascalCase(str) {
+  if ((str == "UI") | (str == "ui")) return "UI";
+  return str.charAt(0).toUpperCase() + str.slice(1);
+}
+```
+
+This means folder names like `features`, `combat`, or `gameLogic` become `Features`, `Combat`, and `GameLogic` in the output tree.
+
+<Note>
+  Only the first character is uppercased. `toPascalCase("gameLogic")` returns `"GameLogic"` — the `g` becomes `G` and the rest of the string (`"ameLogic"`) is left unchanged. The function does not split on word boundaries and does not transform camelCase; it simply capitalises the first character of whatever string it receives.
+</Note>
+
+## Full example table
+
+The table below shows how different input files map to output fields, assuming each file lives directly inside `src/features/` (so `folderName` is `"Features"`):
+
+| Input file | `name` | `target` | `$path` value |
+|---|---|---|---|
+| `src/features/init.luau` | `"Features"` | `ReplicatedStorage` | `src/features` |
+| `src/features/server.luau` | `"FeaturesServer"` | `ServerScriptService` | `src/features/server` |
+| `src/features/client.luau` | `"FeaturesClient"` | `ReplicatedStorage` | `src/features/client` |
+| `src/features/utils.luau` | `"FeaturesUtils"` | `ReplicatedStorage` | `src/features/utils` |
+| `src/features/types.luau` | `"FeaturesTypes"` | `ReplicatedStorage` | `src/features/types` |
+| `src/features/UI.luau` | `"UI"` | `ReplicatedStorage` | `src/features/UI` |
+| `src/features/CombatServer.luau` | `"CombatServer"` | `ServerScriptService` | `src/features/CombatServer` |
+| `src/features/HealthBar.luau` | `"HealthBar"` | `ReplicatedStorage` | `src/features/HealthBar` |
+
+The following table shows the same rules applied to files nested one level deeper, inside `src/features/Combat/` (so `folderName` is `"Combat"`):
+
+| Input file | `name` | `target` | `$path` value |
+|---|---|---|---|
+| `src/features/Combat/init.luau` | `"Combat"` | `ReplicatedStorage` | `src/features/Combat` |
+| `src/features/Combat/server.luau` | `"CombatServer"` | `ServerScriptService` | `src/features/Combat/server` |
+| `src/features/Combat/client.luau` | `"CombatClient"` | `ReplicatedStorage` | `src/features/Combat/client` |
+| `src/features/Combat/utils.luau` | `"CombatUtils"` | `ReplicatedStorage` | `src/features/Combat/utils` |
+| `src/features/Combat/Abilities.luau` | `"Abilities"` | `ReplicatedStorage` | `src/features/Combat/Abilities` |
+
+<Warning>
+  If a folder contains `init.luau`, all sibling files in that folder (such as `server.luau`, `utils.luau`, or `Abilities.luau`) are skipped. Only the `init.luau` entry appears in the output. Design your folder structure with this in mind: either use `init.luau` to claim the folder as a module, or use individual files — not both.
+</Warning>
+
+## Quick-reference: naming decision flowchart
+
+<AccordionGroup>
+  <Accordion title="Where does my file end up?">
+    1. Does the bare filename contain `"server"` (any case)?
+       - **Yes** → `ServerScriptService`
+       - **No** → `ReplicatedStorage`
+    2. Is the bare filename exactly `"init"`?
+       - **Yes** → name = PascalCase of parent folder; `$path` points to parent folder; siblings skipped
+    3. Is the bare filename one of `server`, `client`, `utils`, `types` (any case)?
+       - **Yes** → name = PascalCase(parentFolder) + PascalCase(filename)
+    4. Otherwise → name = filename as-is (no transformation)
+  </Accordion>
+  <Accordion title="How does folder naming work?">
+    Every folder in the path between `src/` and the file is passed through `toPascalCase()`:
+    - `"ui"` or `"UI"` → `"UI"`
+    - Any other string → first character uppercased, rest unchanged
+    
+    Folder names do not affect service routing. Only the filename determines whether a script goes to `ServerScriptService` or `ReplicatedStorage`.
+  </Accordion>
+</AccordionGroup>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="How it works" icon="gears" href="/usage/how-it-works">
+    See how these naming rules fit into the full walk-to-JSON pipeline.
+  </Card>
+  <Card title="Output reference" icon="file-code" href="/usage/output">
+    Explore the structure of the generated `default.project.json` with real examples.
+  </Card>
+</CardGroup>

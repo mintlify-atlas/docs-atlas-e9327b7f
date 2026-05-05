@@ -1,0 +1,348 @@
+---
+title: "genFeatureTree constants and function API reference"
+description: "Complete reference for every configurable constant, function, and output variable in genFeatureTree.js, with types, defaults, and examples."
+---
+
+genFeatureTree has no external config file. All configuration lives inside `genFeatureTree.js` as constants and a base tree object at the top of the script. To change any option, open the script in your editor, update the relevant value, and re-run `node genFeatureTree.js`.
+
+<Note>
+  Every change described on this page requires editing `genFeatureTree.js` directly. There are no CLI flags, environment variables, or separate config files.
+</Note>
+
+## Constants
+
+### `BASE_PATH`
+
+<ParamField path="BASE_PATH" type="string" default="path.join(__dirname, '../src')">
+  The root directory that `walk()` searches for `.luau` files. Resolved relative to `__dirname`, which is the directory containing `genFeatureTree.js`. Changing this also affects the paths in `BLACKLISTED_DIRS` and the `file` values produced by `getVirtualPath()`.
+</ParamField>
+
+**Default value**
+
+```javascript
+const BASE_PATH = path.join(__dirname, "../src");
+```
+
+**Examples**
+
+```javascript
+// Point to a directory named "source" instead of "src"
+const BASE_PATH = path.join(__dirname, "../source");
+
+// Use an absolute path
+const BASE_PATH = "/home/user/projects/my-game/src";
+
+// Scan only a subdirectory, e.g. src/shared
+const BASE_PATH = path.join(__dirname, "../src/shared");
+```
+
+<Warning>
+  If you change `BASE_PATH`, review `BLACKLISTED_DIRS` and the `sharedRoot`/`serverRoot` derivations in the script to ensure all paths remain consistent.
+</Warning>
+
+---
+
+### `BLACKLISTED_DIRS`
+
+<ParamField path="BLACKLISTED_DIRS" type="string[]" default="[toPosix(path.join(BASE_PATH, 'startup'))]">
+  An array of absolute, posix-normalized directory paths that `walk()` skips entirely. Any `.luau` file inside a blacklisted directory is never processed and never appears in the auto-generated portion of `default.project.json`.
+</ParamField>
+
+**Default value**
+
+```javascript
+const BLACKLISTED_DIRS = [toPosix(path.join(BASE_PATH, "startup"))];
+```
+
+The `startup` directory is excluded by default because its entries are managed manually inside the `tree` constant.
+
+**Example: adding more directories**
+
+```javascript
+const BLACKLISTED_DIRS = [
+  toPosix(path.join(BASE_PATH, "startup")),
+  toPosix(path.join(BASE_PATH, "vendor")),
+  toPosix(path.join(BASE_PATH, "generated")),
+];
+```
+
+<Note>
+  Always wrap paths with `toPosix()` before adding them to `BLACKLISTED_DIRS`. The comparison inside `walk()` is done on posix-normalized strings, so un-normalized Windows paths will not match and will not be excluded.
+</Note>
+
+---
+
+### `tree`
+
+<ParamField path="tree" type="object">
+  The base Rojo project object that genFeatureTree populates and then serializes to `default.project.json`. It defines the top-level service structure, hardcoded startup entries, and global Rojo flags. Auto-generated entries are inserted into this object during the directory walk.
+</ParamField>
+
+**Default value**
+
+```javascript
+const tree = {
+  emitLegacyScripts: false,
+  name: "easy-defense",
+  tree: {
+    $className: "DataModel",
+
+    ReplicatedStorage: {
+      Source: {
+        $className: "Folder",
+        Features: { $className: "Folder" },
+        Core: { $className: "Folder" },
+        Game: { $className: "Folder" },
+        StartUp: {
+          $className: "Folder",
+          MountUI: { $path: "src/startup/MountUI.luau" },
+          Client: { $path: "src/startup/Client.client.luau" },
+        },
+      },
+      Packages: { $path: "Packages" },
+    },
+
+    ServerScriptService: {
+      Features: { $className: "Folder" },
+      Core: { $className: "Folder" },
+      Game: { $className: "Folder" },
+      StartUp: {
+        $className: "Folder",
+        Server: { $path: "src/startup/Server.server.luau" },
+      },
+    },
+  },
+};
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `emitLegacyScripts` | `boolean` | Rojo flag. `false` suppresses legacy `Script`/`LocalScript` class generation. |
+| `name` | `string` | The Rojo project name. Change this to match your game or repository. |
+| `tree.$className` | `string` | Must be `"DataModel"` — the root of the Roblox data model. |
+| `ReplicatedStorage.Source` | `object` | Folder where shared scripts are placed. `sharedRoot` points here. |
+| `ServerScriptService` | `object` | Service where server scripts are placed. `serverRoot` points here. |
+| `Packages` | `object` | `$path` entry pointing to a `Packages/` directory (e.g. managed by Wally). |
+| `StartUp` entries | `object` | Manually managed scripts in the blacklisted `startup/` directory. |
+
+**Example: renaming the project and adding a service**
+
+```javascript
+const tree = {
+  emitLegacyScripts: false,
+  name: "tower-siege",
+  tree: {
+    $className: "DataModel",
+
+    ReplicatedStorage: {
+      Source: {
+        $className: "Folder",
+        Features: { $className: "Folder" },
+        Core: { $className: "Folder" },
+      },
+      Packages: { $path: "Packages" },
+    },
+
+    ServerScriptService: {
+      Features: { $className: "Folder" },
+      Core: { $className: "Folder" },
+    },
+
+    SoundService: {
+      $className: "SoundService",
+      Music: { $className: "Folder" },
+    },
+  },
+};
+```
+
+<Warning>
+  After editing the `tree` constant, update `sharedRoot` and `serverRoot` if you rename or restructure the service keys they point to. Mismatched references will cause auto-generated entries to be inserted into the wrong location or silently dropped.
+</Warning>
+
+---
+
+## Functions
+
+### `toPosix(p)`
+
+Normalizes a file system path by replacing all platform-specific separators with forward slashes (`/`). Used internally to ensure path comparisons work correctly on Windows.
+
+**Signature**
+
+```javascript
+function toPosix(p: string): string
+```
+
+**Parameters**
+
+<ParamField path="p" type="string" required>
+  Any file system path string. On Windows, backslashes are replaced with forward slashes. On POSIX systems the string is returned unchanged.
+</ParamField>
+
+**Returns** `string` — the input path with all `path.sep` characters replaced by `/`.
+
+**Example**
+
+```javascript
+toPosix("src\\features\\Combat.luau");
+// → "src/features/Combat.luau"
+```
+
+---
+
+### `toPascalCase(str)`
+
+Capitalizes the first character of a string. Includes a special case: the strings `"UI"` and `"ui"` both return `"UI"` unchanged, preserving the all-caps acronym.
+
+**Signature**
+
+```javascript
+function toPascalCase(str: string): string
+```
+
+**Parameters**
+
+<ParamField path="str" type="string" required>
+  A folder or file name segment to normalize. The function only modifies the first character; the rest of the string is preserved as-is.
+</ParamField>
+
+**Returns** `string` — the input with its first character uppercased, or `"UI"` when the input is `"UI"` or `"ui"`.
+
+**Examples**
+
+```javascript
+toPascalCase("features");  // → "Features"
+toPascalCase("combat");    // → "Combat"
+toPascalCase("ui");        // → "UI"
+toPascalCase("UI");        // → "UI"
+toPascalCase("myFolder");  // → "MyFolder"
+```
+
+---
+
+### `getVirtualPath(filepath)`
+
+Computes the virtual location of a `.luau` file within the Rojo project tree. Called once per file during the directory walk.
+
+**Signature**
+
+```javascript
+function getVirtualPath(filepath: string): {
+  isInit: boolean,
+  target: "ServerScriptService" | "ReplicatedStorage",
+  folder: string[],
+  name: string,
+  file: string
+}
+```
+
+**Parameters**
+
+<ParamField path="filepath" type="string" required>
+  The absolute path to a `.luau` file discovered during the directory walk. Must be inside `BASE_PATH`.
+</ParamField>
+
+**Return value**
+
+| Field | Type | Description |
+|---|---|---|
+| `isInit` | `boolean` | `true` when the bare filename (without `.luau`) is exactly `"init"`. Triggers folder promotion in the walk callback. |
+| `target` | `"ServerScriptService" \| "ReplicatedStorage"` | The top-level Roblox service. Determined by whether the bare filename contains `"server"` (case-insensitive). |
+| `folder` | `string[]` | PascalCase-normalized array of parent folder names between `BASE_PATH` and the file. |
+| `name` | `string` | The key the file will use in the tree object. Derived from the filename and special-casing rules. |
+| `file` | `string` | Posix-normalized path passed to Rojo's `$path` field. Points to the parent folder for `init.luau`; points to the file (without extension) for all others. |
+
+**Example**
+
+For the file `src/features/combat/CombatServer.luau`:
+
+```javascript
+getVirtualPath("/project/src/features/combat/CombatServer.luau");
+// →
+{
+  isInit: false,
+  target: "ServerScriptService",
+  folder: ["Features", "Combat"],
+  name: "CombatServer",
+  file: "src/features/combat/CombatServer"
+}
+```
+
+For `src/features/inventory/init.luau`:
+
+```javascript
+getVirtualPath("/project/src/features/inventory/init.luau");
+// →
+{
+  isInit: true,
+  target: "ReplicatedStorage",
+  folder: ["Features", "Inventory"],
+  name: "Inventory",
+  file: "src/features/inventory"
+}
+```
+
+---
+
+### `walk(dir, callback)`
+
+Recursively walks a directory and calls `callback` for every `.luau` file found. Skips any directory whose posix-normalized path appears in `BLACKLISTED_DIRS`.
+
+**Signature**
+
+```javascript
+function walk(dir: string, callback: (filepath: string) => void): void
+```
+
+**Parameters**
+
+<ParamField path="dir" type="string" required>
+  The absolute path of the directory to walk. On the initial call this is `BASE_PATH`; subsequent recursive calls pass child directory paths.
+</ParamField>
+
+<ParamField path="callback" type="(filepath: string) => void" required>
+  A function called with the absolute path of each `.luau` file found. Non-`.luau` files are silently ignored.
+</ParamField>
+
+**Returns** `void`. The walk is synchronous and depth-first.
+
+**Blacklist check**
+
+Before reading any directory, `walk()` converts `dir` to posix format and checks it against `BLACKLISTED_DIRS`. If the directory is blacklisted, the function returns immediately without reading or recursing into it.
+
+```javascript
+function walk(dir, callback) {
+  if (BLACKLISTED_DIRS.includes(toPosix(dir))) return;
+  // ...
+}
+```
+
+---
+
+## Output
+
+The script always writes to `default.project.json` in the **current working directory** — the directory from which you ran `node genFeatureTree.js` — using `fs.writeFileSync`. If the file already exists it is overwritten completely; there is no merge behavior.
+
+```javascript
+fs.writeFileSync("default.project.json", JSON.stringify(tree, null, 2));
+```
+
+See [Output reference](/usage/output) for the full structure of the generated file.
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Configuration" icon="sliders" href="/usage/configuration">
+    Step-by-step guidance for changing BASE_PATH, blacklisted dirs, and the base tree.
+  </Card>
+  <Card title="How it works" icon="gears" href="/usage/how-it-works">
+    Follow the full walk-to-JSON pipeline and understand how entries are inserted.
+  </Card>
+  <Card title="Naming conventions" icon="tag" href="/usage/naming-conventions">
+    See how filenames control service routing, name derivation, and PascalCase normalization.
+  </Card>
+  <Card title="FAQ" icon="circle-question" href="/reference/faq">
+    Answers to common questions about script behavior and troubleshooting.
+  </Card>
+</CardGroup>

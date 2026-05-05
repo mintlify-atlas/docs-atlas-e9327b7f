@@ -1,0 +1,163 @@
+---
+title: "How genFeatureTree walks and builds the Rojo tree"
+description: "Follow the full pipeline from directory walk to JSON output: how genFeatureTree discovers Luau files, resolves virtual paths, and writes the Rojo project file."
+---
+
+genFeatureTree runs as a single Node.js script with no external dependencies. When you execute it, it performs four sequential steps: walk the source directory, resolve a virtual path for each `.luau` file, insert each file into an in-memory tree, then write that tree to `default.project.json`. Understanding each step helps you predict exactly where any given file will appear in your Roblox data model.
+
+## The end-to-end pipeline
+
+<Steps>
+  <Step title="Walk the source directory">
+    The script starts at `BASE_PATH`, which resolves to `../src` relative to the script file. The `walk()` function reads every entry in the directory recursively. For each entry it finds:
+
+    - If the entry is a **directory**, it recurses into it — unless the directory's path is in `BLACKLISTED_DIRS`, in which case it is skipped entirely.
+    - If the entry is a **file** ending in `.luau`, it calls the processing callback with the full path.
+    - All other files are silently ignored.
+
+    ```javascript
+    function walk(dir, callback) {
+      if (BLACKLISTED_DIRS.includes(toPosix(dir))) return;
+
+      fs.readdirSync(dir, { withFileTypes: true }).forEach((entry) => {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full, callback);
+        } else if (entry.isFile() && entry.name.endsWith(".luau")) {
+          callback(full);
+        }
+      });
+    }
+    ```
+
+    <Note>
+      The walk is synchronous and depth-first. Files inside a blacklisted directory are never passed to the callback, so they never appear in the output — even if they would otherwise match the `.luau` filter.
+    </Note>
+  </Step>
+
+  <Step title="Resolve a virtual path for each file">
+    For every `.luau` file discovered by `walk()`, `getVirtualPath()` computes four values that describe where the file belongs in the Rojo tree:
+
+    | Return value | What it means |
+    |---|---|
+    | `target` | The top-level Roblox service: `"ServerScriptService"` or `"ReplicatedStorage"` |
+    | `folder` | Array of PascalCase-normalized parent folder names between `src/` and the file |
+    | `name` | The key this file will use in the tree object |
+    | `file` | The posix-style path passed to Rojo's `$path` field (e.g. `src/features/Combat`) |
+    | `isInit` | `true` when the filename (without extension) is exactly `"init"` |
+
+    Service routing is determined first: if the bare filename (without `.luau`) contains `"server"` in any case, the file goes to `ServerScriptService`. Everything else goes to `ReplicatedStorage`.
+
+    ```javascript
+    const isServer = filename.toLowerCase().includes("server");
+    // ...
+    target: isServer ? "ServerScriptService" : "ReplicatedStorage",
+    ```
+
+    The `name` is then derived from the filename according to the rules in [Naming conventions](/usage/naming-conventions).
+  </Step>
+
+  <Step title="Insert each file into the in-memory tree">
+    After `getVirtualPath()` returns, the main walk callback selects the correct root object — `serverRoot` for `ServerScriptService`, `sharedRoot` for `ReplicatedStorage` — and walks down the `folder` array, creating `{ $className: "Folder" }` nodes for any intermediate folders that do not yet exist.
+
+    ```javascript
+    walk(BASE_PATH, (filepath) => {
+      const { target, folder, name, file, isInit } = getVirtualPath(filepath);
+      const root = target === "ServerScriptService" ? serverRoot : sharedRoot;
+
+      // ...normal file insertion
+      let current = root;
+      for (const part of folder) {
+        if (!current[part]) current[part] = { $className: "Folder" };
+        current = current[part];
+      }
+      current[name] = { $path: file };
+    });
+    ```
+
+    The `init.luau` promotion path is handled separately — see the section below.
+  </Step>
+
+  <Step title="Write the JSON file">
+    After all files have been processed, the script serialises the `tree` object and writes it to `default.project.json` in the **current working directory** (wherever you ran `node genFeatureTree.js`), not necessarily next to the script itself.
+
+    ```javascript
+    fs.writeFileSync("default.project.json", JSON.stringify(tree, null, 2));
+    console.log("✅ default.project.json generated.");
+    ```
+  </Step>
+</Steps>
+
+## The `init.luau` promotion mechanism
+
+When `getVirtualPath()` identifies a file named `init.luau`, it sets `isInit: true` and changes how the `file` path is computed.
+
+<Warning>
+  The source contains a reference to an undefined variable `props` inside the `init.luau` branch of `getVirtualPath()` (`props.RunContext = ...`). If any `init.luau` file is present in your source tree, the script will throw a `ReferenceError` and exit before writing any output. Avoid placing `init.luau` files in your source directory until this bug is addressed, or remove that line from the script.
+</Warning>
+
+Instead of pointing to the file itself, `file` points to the **parent folder**:
+
+```javascript
+file:
+  filename === "init"
+    ? toPosix(path.join("src", ...parts.slice(0, -1)))
+    : toPosix(path.join("src", ...parts)),
+```
+
+Back in the main callback, an `init.luau` file triggers a special insertion path:
+
+```javascript
+if (isInit) {
+  const parent = folder.slice(0, -1).reduce((acc, part) => {
+    if (!acc[part]) acc[part] = { $className: "Folder" };
+    return acc[part];
+  }, root);
+
+  parent[name] = { $path: file };
+  initClaimedFolders.add(fullFolderKey);
+  return;
+}
+```
+
+Two things happen here:
+
+1. The parent folder gets a `$path` entry pointing to the folder that contains `init.luau`, telling Rojo to treat the whole directory as a single module.
+2. The folder's full path is added to `initClaimedFolders`. Any subsequent files inside that folder are skipped:
+
+```javascript
+if (initClaimedFolders.has(fullFolderKey)) return;
+```
+
+This means if `src/features/Combat/init.luau` exists, the output will include `Combat: { $path: "src/features/Combat" }` under the appropriate service, and any sibling files like `src/features/Combat/Helpers.luau` will be omitted from the output.
+
+<Tip>
+  Use `init.luau` in any folder you want Rojo to treat as a self-contained module. All sibling files inside that folder are expected to be required programmatically by `init.luau`, not referenced directly in the project tree.
+</Tip>
+
+## `getVirtualPath()` logic in detail
+
+The table below shows how `getVirtualPath()` maps an example file path to each output field, using `src/features/combat/server.luau` as the input:
+
+| Step | Expression | Result |
+|---|---|---|
+| Relative path from `BASE_PATH` | `path.relative(BASE_PATH, filepath)` | `features/combat/server.luau` |
+| Split into parts | `relativePath.split(path.sep)` | `["features", "combat", "server.luau"]` |
+| Bare filename | `path.basename(filepath, ".luau")` | `"server"` |
+| Server check | `filename.toLowerCase().includes("server")` | `true` |
+| Parent folder name | `toPascalCase(parts[parts.length - 2])` | `"Combat"` |
+| Name (special filename) | `folderName + toPascalCase(filename)` | `"CombatServer"` |
+| Target service | `isServer ? "ServerScriptService" : ...` | `"ServerScriptService"` |
+| Folder array | `parts.slice(0, -1).map(toPascalCase)` | `["Features", "Combat"]` |
+| `$path` value | `toPosix(path.join("src", ...parts))` | `"src/features/combat/server"` |
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Naming conventions" icon="tag" href="/usage/naming-conventions">
+    See every naming rule and a full example table mapping filenames to output names and services.
+  </Card>
+  <Card title="Configuration" icon="sliders" href="/usage/configuration">
+    Change the source path, add blacklisted directories, and customise the base tree structure.
+  </Card>
+</CardGroup>

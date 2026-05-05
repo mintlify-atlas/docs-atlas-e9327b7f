@@ -1,133 +1,43 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
-icon: 'star'
+title: "genFeatureTree: Rojo project file generator for Roblox"
+description: "genFeatureTree automatically builds a Rojo-compatible default.project.json by walking your Luau source tree and mapping files to the correct Roblox services."
 ---
 
-## Setting up
+genFeatureTree is a Node.js script that scans your Roblox Luau source directory and generates a `default.project.json` file ready for use with [Rojo](https://rojo.space). It maps each `.luau` file to the correct Roblox service — `ReplicatedStorage` or `ServerScriptService` — based on file naming conventions, and handles `init.luau` promotion, PascalCase normalization, and directory blacklisting automatically.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run genFeatureTree for the first time and generate your project file in under a minute.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="How it works" icon="gears" href="/usage/how-it-works">
+    Understand the directory walk, service routing, and tree-building logic.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Naming conventions" icon="tag" href="/usage/naming-conventions">
+    Learn how file and folder names control where scripts are placed in the Roblox data model.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Configuration" icon="sliders" href="/usage/configuration">
+    Customize the source path, blacklisted directories, and base tree structure.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## How it works
 
-Everything you need to create world-class documentation.
+genFeatureTree reads your `src/` directory and outputs a complete Rojo project tree in a single command.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+<Steps>
+  <Step title="Place the script next to your project root">
+    Put `genFeatureTree.js` in the same directory as your `src/` folder so the default `BASE_PATH` resolves correctly.
+  </Step>
+  <Step title="Run the script">
+    ```bash
+    node genFeatureTree.js
+    ```
+  </Step>
+  <Step title="Use the generated file with Rojo">
+    The script writes `default.project.json` to the current directory. Open Roblox Studio with the Rojo plugin and sync your project.
+  </Step>
+</Steps>
 
-## Make your content agent ready
-
-Make your docs work for humans and AI agents alike.
-
-<Columns cols={2}>
-  <Card
-    title="Prompt component"
-    icon="robot"
-    href="/agent-ready/prompt"
-  >
-    Embed shareable AI prompts readers can copy or open in Cursor.
-  </Card>
-  <Card
-    title="Visibility"
-    icon="eye"
-    href="/agent-ready/visibility"
-  >
-    Show different content to humans and agents reading your docs.
-  </Card>
-  <Card
-    title="Contextual menu"
-    icon="bolt"
-    href="/agent-ready/contextual"
-  >
-    Give readers one-click access to Claude, ChatGPT, Cursor, and more.
-  </Card>
-  <Card
-    title="AI coding tools"
-    icon="wand-magic-sparkles"
-    href="/ai-tools/claude-code"
-  >
-    Set up Claude Code, Cursor, or Windsurf with Mintlify's skill.
-  </Card>
-</Columns>
-
-## Need inspiration?
-
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Note>
+  genFeatureTree targets Roblox projects that use [Rojo](https://rojo.space) for file-system sync. The output format follows the Rojo project JSON schema.
+</Note>

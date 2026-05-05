@@ -1,0 +1,64 @@
+---
+title: "genFeatureTree: automate your Rojo project file"
+description: "genFeatureTree is a zero-dependency Node.js script that walks your Luau source tree and generates a Rojo-compatible default.project.json automatically."
+---
+
+genFeatureTree eliminates the tedious work of maintaining a Rojo `default.project.json` by hand. Instead of editing JSON every time you add, rename, or move a `.luau` file, you run a single command and let genFeatureTree rebuild the entire project tree from your source directory.
+
+## What problem it solves
+
+Rojo syncs your file system into Roblox Studio using a `default.project.json` that maps source files to services like `ReplicatedStorage` and `ServerScriptService`. In large Luau codebases, keeping that file accurate is error-prone: a missing entry means your script never loads, and a stale entry causes sync failures.
+
+genFeatureTree reads your `src/` directory and produces that file for you. It applies consistent naming rules, routes server-side scripts to the right service, promotes `init.luau` files to module entry points, and skips directories you want to manage manually — all without any npm packages.
+
+## Rojo and Roblox context
+
+[Rojo](https://rojo.space) is an open-source tool that lets you write Roblox game code in a local editor and sync it into Roblox Studio via a project file. genFeatureTree is useful when you already use Rojo and want to automate the maintenance of that project file as your codebase grows.
+
+If you are not using Rojo, genFeatureTree is not the right tool — the output it produces is only meaningful to Rojo.
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Automatic service routing" icon="code-branch" href="/usage/naming-conventions">
+    Files with "server" in the name go to `ServerScriptService`. Everything else lands in `ReplicatedStorage`.
+  </Card>
+  <Card title="init.luau promotion" icon="arrow-up-from-bracket" href="/usage/how-it-works">
+    A folder containing `init.luau` is promoted so the folder itself becomes the module entry point in the Rojo tree.
+  </Card>
+  <Card title="Directory blacklisting" icon="ban" href="/usage/configuration">
+    Mark specific directories as unmanaged so genFeatureTree leaves them untouched in the output tree.
+  </Card>
+  <Card title="Zero dependencies" icon="box-open" href="/quickstart">
+    Uses only Node.js built-ins (`fs` and `path`). No `npm install` required — just place the script and run it.
+  </Card>
+</CardGroup>
+
+## Prerequisites
+
+Before using genFeatureTree, make sure you have:
+
+- **Node.js** installed (any recent LTS version works)
+- A Rojo-based Roblox project with a `src/` directory containing `.luau` source files
+- [Rojo](https://rojo.space) installed if you plan to sync the generated file into Roblox Studio
+
+<Note>
+  genFeatureTree uses only Node.js built-ins. You do not need to run `npm install` or add any dependencies to your project.
+</Note>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Generate your first `default.project.json` in under a minute.
+  </Card>
+  <Card title="How it works" icon="gears" href="/usage/how-it-works">
+    Understand the directory walk, service routing, and tree-building logic in detail.
+  </Card>
+  <Card title="Configuration" icon="sliders" href="/usage/configuration">
+    Customize the source path, blacklisted directories, and the base tree structure.
+  </Card>
+  <Card title="Naming conventions" icon="tag" href="/usage/naming-conventions">
+    Learn how file and folder names control where scripts appear in the Roblox data model.
+  </Card>
+</CardGroup>

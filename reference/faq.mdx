@@ -1,0 +1,68 @@
+---
+title: "FAQ: troubleshooting and common genFeatureTree questions"
+description: "Answers to common questions about script behavior, file routing, directory structure, and troubleshooting missing or misnamed entries in the output."
+---
+
+This page answers the most common questions about how genFeatureTree behaves, why certain files appear or disappear from `default.project.json`, and how to adapt the script to different project layouts.
+
+<AccordionGroup>
+  <Accordion title="Why isn't my script appearing in the generated file?">
+    There are three likely causes. First, check whether the file's parent directory is in `BLACKLISTED_DIRS` — any directory listed there is skipped entirely by `walk()`, and none of its files will appear in the output. Second, verify the file ends in `.luau`; the script ignores files with any other extension, including `.lua`. Third, if another file named `init.luau` exists in the same folder, that folder has been "claimed": `genFeatureTree` records the folder in `initClaimedFolders` and skips every sibling file inside it. Remove `init.luau` from the folder or move your script to a different directory to resolve this.
+  </Accordion>
+
+  <Accordion title="How do I route a script to ServerScriptService?">
+    Include the word `server` (in any combination of upper and lower case) anywhere in the filename, without the `.luau` extension. The check is `filename.toLowerCase().includes("server")`, so `CombatServer.luau`, `server.luau`, and `MyServerUtil.luau` all route to `ServerScriptService`. Any file whose bare name does not contain `"server"` goes to `ReplicatedStorage` instead. There is no way to override this routing without editing the `getVirtualPath()` function directly.
+  </Accordion>
+
+  <Accordion title="Can I use this with a custom directory structure?">
+    Yes. Change the `BASE_PATH` constant at the top of `genFeatureTree.js` to point to your source root. You can use a relative path (via `path.join(__dirname, ...)`) or an absolute path. After changing `BASE_PATH`, also review `BLACKLISTED_DIRS`, since its default entry is derived from `BASE_PATH`. If your top-level service folders differ from `Features`, `Core`, and `Game`, update the `tree` constant and the `sharedRoot`/`serverRoot` variable assignments to match your actual structure.
+  </Accordion>
+
+  <Accordion title="What happens if I run the script twice?">
+    Running the script a second time produces the same result as running it the first time, as long as your source files have not changed. The script always calls `fs.writeFileSync("default.project.json", ...)`, which completely overwrites the file with the freshly generated output. There is no merge behavior: any manual edits you made to `default.project.json` between runs will be lost. If you need to preserve certain entries, add them to the `tree` constant inside `genFeatureTree.js` so they are included in every generated output.
+  </Accordion>
+
+  <Accordion title="Why are some folder names different from my source folder names?">
+    genFeatureTree applies `toPascalCase()` to every folder segment when building the `folder` array in `getVirtualPath()`. This capitalizes the first character of each folder name, so `features` becomes `Features`, `combat` becomes `Combat`, and so on. There is one additional special case: both `"ui"` and `"UI"` are normalized to `"UI"` to preserve the all-caps acronym. The `$path` values written into `default.project.json` still use your original source directory names; only the Rojo tree keys are PascalCase-normalized.
+  </Accordion>
+
+  <Accordion title="Does genFeatureTree work on Windows?">
+    Yes. The script uses `toPosix()` to normalize path separators to `/` before any string comparisons or assignments. This means `BLACKLISTED_DIRS` entries, `file` path values, and the `walk()` blacklist check all use forward slashes regardless of the platform. Node.js's `path.join` and `path.relative` handle the platform-specific separator internally; `toPosix()` converts the result before it is stored or compared, so the behavior is consistent across macOS, Linux, and Windows.
+  </Accordion>
+
+  <Accordion title="Can I exclude entire directories from the generated tree?">
+    Yes. Add the directory's absolute posix-normalized path to the `BLACKLISTED_DIRS` array at the top of `genFeatureTree.js`. Wrap the path in `toPosix()` so the comparison inside `walk()` works correctly on all platforms:
+
+    ```javascript
+    const BLACKLISTED_DIRS = [
+      toPosix(path.join(BASE_PATH, "startup")),
+      toPosix(path.join(BASE_PATH, "vendor")),
+    ];
+    ```
+
+    Once a directory is blacklisted, `walk()` returns immediately when it encounters that path and never recurses into it. No files inside the directory will appear in the auto-generated portion of the output. You can still add manual `$path` entries for files in that directory by editing the `tree` constant directly — this is exactly how the default `startup/` entries work.
+  </Accordion>
+
+  <Accordion title="What is init.luau promotion and why does it matter?">
+    When `getVirtualPath()` encounters a file named exactly `init.luau`, it sets `isInit: true` and sets `file` to the parent folder path rather than the file itself (e.g. `src/features/inventory` instead of `src/features/inventory/init`). The main walk callback then inserts a `$path` entry pointing to that folder, which tells Rojo to treat the entire directory as a single module — the same way Lua's module convention works. As a side effect, the folder is added to `initClaimedFolders`, and any other `.luau` files inside that folder are skipped for the rest of the walk. This prevents Rojo from seeing both the folder-as-module and individual sibling files as separate entries, which would cause a conflict. If you want sibling files to appear in the tree, remove `init.luau` from the folder.
+
+    **Note:** the current source contains a bug — a reference to an undefined variable `props` inside the `init.luau` branch of `getVirtualPath()`. This causes the script to throw a `ReferenceError` if any `init.luau` file is found during the walk. Remove or comment out the `props.RunContext = ...` line to use `init.luau` promotion without errors.
+  </Accordion>
+</AccordionGroup>
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Options reference" icon="list" href="/reference/options">
+    Full reference for every constant, function signature, and return type in the script.
+  </Card>
+  <Card title="Configuration" icon="sliders" href="/usage/configuration">
+    Step-by-step guidance for changing BASE_PATH, blacklisted directories, and the base tree.
+  </Card>
+  <Card title="How it works" icon="gears" href="/usage/how-it-works">
+    Understand the directory walk, init.luau promotion, and tree-building pipeline in detail.
+  </Card>
+  <Card title="Naming conventions" icon="tag" href="/usage/naming-conventions">
+    See how filenames control service routing and PascalCase normalization.
+  </Card>
+</CardGroup>
